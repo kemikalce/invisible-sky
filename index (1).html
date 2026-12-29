@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Invisible Sky</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{--bg:#0e0c2b;--card:#1b1847;--ink:#eceaff;--mute:#a9a6d0;--line:#342f6e;color-scheme:dark}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+main{max-width:640px;margin:auto;padding:14px}
+h1{margin:0;font-size:30px}h2{font-size:17px;margin:0 0 8px}p{color:var(--mute);margin:6px 0}
+section{background:var(--card);border-radius:14px;padding:14px;margin-top:14px}
+button,summary{cursor:pointer}button{background:#6c5cff;color:#fff;border:0;border-radius:8px;padding:11px 16px;font:inherit}
+#menu{position:sticky;top:0;z-index:1000;background:var(--bg);padding:10px 0}
+#menu summary{border:1px solid var(--line);border-radius:8px;padding:9px 12px}
+#menu label{display:inline-block;width:48%;padding:7px 0}
+canvas{display:block;width:100%;touch-action:manipulation}
+#map{height:280px;border-radius:10px}
+.row{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px solid var(--line)}
+.row b{text-align:right}
+.bar{height:8px;background:var(--line);border-radius:4px;position:relative}.bar i{position:absolute;height:8px;min-width:5px;border-radius:4px}
+.leaflet-popup-content{color:#111}
+[hidden]{display:none!important}
+</style></head><body><main>
+<h1>Invisible Sky</h1>
+<p>What is above and around you.</p>
+<button id="go">Start scanning</button><p id="status" role="status"></p>
+<details id="menu"><summary>Layers</summary><div id="toggles"></div></details>
+<section id="skybox"><h2>Sky radar</h2><canvas id="sky" width="420" height="420" aria-label="Sky radar"></canvas>
+<p id="pick">Tap a dot. Centre is overhead, the edge is the horizon.</p>
+<label><input type="checkbox" id="turn"> Turn with my compass</label></section>
+<section><h2>Map</h2><div id="map"></div></section>
+<section data-layer="planes"><h2>Aircraft within 250 km</h2><div id="planes"></div></section>
+<section data-layer="cams"><h2>Public cameras within 250 km</h2><input id="key" type="password" placeholder="Windy Webcams API key" autocomplete="off"> <button id="savekey">Save key</button><div id="cams"></div>
+<p><a style="color:inherit" href="https://www.windy.com/">Webcams provided by windy.com</a>, <a style="color:inherit" href="https://www.windy.com/webcams/add">add a webcam</a></p></section>
+<section data-layer="iss"><h2>Next space station passes</h2><div id="iss"><p>Waiting for location.</p></div></section>
+<section data-layer="weather"><h2>Weather and air</h2><div id="weather"></div></section>
+<section data-layer="space"><h2>Space weather</h2><div id="space"></div></section>
+<section data-layer="quakes"><h2>Earthquakes, magnitude 4.5+, past day</h2><div id="quakes"></div></section>
+<section data-layer="sensors"><h2>Phone sensors</h2><div id="sensors"></div></section>
+<section data-layer="spectrum"><h2>Spectrum reference</h2><p>Typical allocations, not detections. Tap a band.</p><div id="spec"></div></section>
+<p>This page cannot measure radio signals, scan Wi-Fi or Bluetooth, or find hidden devices.</p>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/satellite.js@5.0.0/dist/satellite.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/suncalc/1.9.0/suncalc.min.js"></script>
+<script>
+const $=i=>document.getElementById(i),D=Math.PI/180;
+const el=(t,x,p)=>{const e=document.createElement(t);e.textContent=x;p&&p.append(e);return e};
+const row=(box,k,v)=>{const r=el('div','',$(box));r.className='row';el('span',k,r);el('b',v,r)};
+const clear=i=>$(i).replaceChildren();
+const get=async u=>{const r=await fetch(u);if(!r.ok)throw 0;return r.json()};
+const LAYERS={gps:'GPS satellites',stations:'Space stations',wx:'Weather satellites',planes:'Aircraft',sunmoon:'Sun and moon',iss:'Station passes',weather:'Weather and air',space:'Space weather',quakes:'Earthquakes',cams:'Public cameras',sensors:'Sensors',spectrum:'Spectrum'};
+const COL={gps:'#4cc3ff',stations:'#ff7a59',wx:'#3fe08f',planes:'#ffd84a',sun:'#ffb02e',moon:'#dcdcff'};
+let on={},here,sats=[],planes=[],quakes=[],points=[],heading=0,map,me,marks,sweep=0,started=false;
+try{on=JSON.parse(localStorage.getItem('layers'))||{}}catch{}
+const isOn=k=>on[k]!==false;
+for(const k in LAYERS){const l=el('label','',$('toggles')),c=el('input','',l);c.type='checkbox';c.checked=isOn(k);l.append(' '+LAYERS[k]);
+ c.onchange=()=>{on[k]=c.checked;try{localStorage.setItem('layers',JSON.stringify(on))}catch{}apply()}}
+function apply(){document.querySelectorAll('[data-layer]').forEach(s=>s.hidden=!isOn(s.dataset.layer));compute();drawMap()}
+
+[['AM radio',526e3,1606e3],['Shortwave',3e6,3e7],['FM radio',87.5e6,108e6],['Air band',108e6,137e6],['TV (UHF)',470e6,694e6],['Mobile networks',7e8,3.8e9],['GPS',1.176e9,1.575e9],['Wi-Fi and Bluetooth',2.4e9,7.1e9],['Satellite TV (Ku)',10.7e9,12.75e9],['Infrared',3e11,4e14],['Visible light',4e14,7.9e14],['Ultraviolet',7.9e14,3e16],['X-rays and gamma',3e16,1e20]]
+.forEach(([n,a,b],i)=>{const d=el('details','',$('spec'));el('summary',n,d);const bar=el('div','',d);bar.className='bar';
+ const x=f=>(Math.log10(f)-5)/15*100;el('i','',bar).style.cssText=`left:${x(a)}%;width:${x(b)-x(a)}%;background:hsl(${i*24} 80% 60%)`;
+ const f=v=>{const k=Math.floor(Math.log10(v)/3);return +(v/1000**k).toFixed(2)+' '+['Hz','kHz','MHz','GHz','THz','PHz','EHz'][k]};el('p',f(a)+' to '+f(b),d)});
+
+// Distance (km) and bearing (degrees) from you
+function rel(la,lo){const a=here[0]*D,b=la*D,d=(lo-here[1])*D;
+ return{km:6371*Math.acos(Math.min(1,Math.sin(a)*Math.sin(b)+Math.cos(a)*Math.cos(b)*Math.cos(d))),az:(Math.atan2(Math.sin(d)*Math.cos(b),Math.cos(a)*Math.sin(b)-Math.sin(a)*Math.cos(b)*Math.cos(d))/D+360)%360}}
+function look(s,t){const p=satellite.propagate(s.rec,t).position;if(!p)return;
+ const a=satellite.ecfToLookAngles({latitude:here[0]*D,longitude:here[1]*D,height:0},satellite.eciToEcf(p,satellite.gstime(t)));
+ return{el:a.elevation/D,az:a.azimuth/D,km:a.rangeSat}}
+function compute(){points=[];if(!here)return;const now=new Date();
+ if(window.satellite)for(const s of sats){if(!isOn(s.g))continue;const a=look(s,now);if(a&&a.el>0)points.push({...a,c:COL[s.g],t:`${s.name}: ${a.el.toFixed(0)}° up, ${a.km.toFixed(0)} km away`})}
+ if(isOn('planes'))for(const p of planes)if(p.el>0)points.push({el:p.el,az:p.az,c:COL.planes,t:p.t});
+ if(isOn('sunmoon')&&window.SunCalc)for(const [n,f] of [['Sun','getPosition'],['Moon','getMoonPosition']]){const p=SunCalc[f](now,...here),e=p.altitude/D;
+  if(e>0)points.push({el:e,az:(p.azimuth/D+180)%360,c:COL[n.toLowerCase()],big:1,t:`${n}: ${e.toFixed(0)}° up`})}}
+
+const ctx=$('sky').getContext('2d');
+function frame(){const o=210,R=188,rot=$('turn').checked?heading:0;ctx.clearRect(0,0,420,420);
+ ctx.fillStyle='#08061d';ctx.beginPath();ctx.arc(o,o,R,0,7);ctx.fill();ctx.strokeStyle='#5a52b0';
+ for(const k of[1,.67,.33]){ctx.beginPath();ctx.arc(o,o,R*k,0,7);ctx.stroke()}
+ if(!matchMedia('(prefers-reduced-motion:reduce)').matches){sweep+=.015;for(let i=0;i<20;i++){ctx.strokeStyle=`rgba(125,110,255,${.5-i/40})`;ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(o,o);ctx.lineTo(o+R*Math.sin(sweep-i*.025),o-R*Math.cos(sweep-i*.025));ctx.stroke()}ctx.lineWidth=1}
+ const xy=(az,r)=>[o+r*Math.sin((az-rot)*D),o-r*Math.cos((az-rot)*D)];
+ ctx.font='bold 14px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#eceaff';
+ ['N','E','S','W'].forEach((n,i)=>ctx.fillText(n,...xy(i*90,R+12)));
+ for(const p of points){[p.x,p.y]=xy(p.az,R*(1-p.el/90));ctx.fillStyle=ctx.shadowColor=p.c;ctx.shadowBlur=10;ctx.beginPath();ctx.arc(p.x,p.y,p.big?10:4.5,0,7);ctx.fill()}
+ ctx.shadowBlur=0;requestAnimationFrame(frame)}
+$('sky').onclick=e=>{const r=e.target.getBoundingClientRect(),x=(e.clientX-r.left)*420/r.width,y=(e.clientY-r.top)*420/r.height;
+ const d=p=>Math.hypot(p.x-x,p.y-y),p=[...points].sort((a,b)=>d(a)-d(b))[0];$('pick').textContent=p&&d(p)<25?p.t:'Nothing there. Tap closer to a dot.'};
+
+let cams=[];
+async function loadCams(){if(!here||!isOn('cams'))return;let key;try{key=localStorage.getItem('windy')}catch{}key=$('key').value.trim()||key;clear('cams');
+ if(!key)return el('p','Add your free key from api.windy.com/keys to see cameras.',$('cams'));
+ try{const r=await fetch(`https://api.windy.com/webcams/api/v3/webcams?nearby=${here[0].toFixed(3)},${here[1].toFixed(3)},250&limit=20&include=images,location,urls`,{headers:{'x-windy-api-key':key}});if(!r.ok)throw 0;
+  cams=((await r.json()).webcams||[]).map(w=>({ll:[w.location.latitude,w.location.longitude],t:w.title,img:w.images?.current?.preview,url:w.urls?.detail,km:rel(w.location.latitude,w.location.longitude).km})).sort((a,b)=>a.km-b.km);
+  clear('cams');el('p',cams.length?'Latest snapshots. Tap one for the camera page.':'No public cameras listed nearby.',$('cams'));cams.slice(0,6).forEach(c=>$('cams').append(card(c)));drawMap()}
+ catch{cams=[];clear('cams');el('p','Cameras did not load. Check the key and connection.',$('cams'))}}
+function card(c){const a=el('a','');a.href=c.url||'https://www.windy.com/';a.target='_blank';a.rel='noopener';a.style.cssText='display:block;color:#6c5cff;margin:8px 0';
+ if(c.img){const i=el('img','',a);i.src=c.img;i.alt=c.t;i.style.cssText='width:100%;border-radius:8px'}el('div',`${c.t} (${c.km.toFixed(0)} km)`,a);return a}
+$('savekey').onclick=()=>{try{localStorage.setItem('windy',$('key').value.trim())}catch{}loadCams()};
+function drawMap(){if(!map||!here)return;marks.clearLayers();
+ const add=(ll,c,t,r)=>L.circleMarker(ll,{radius:r,color:c}).bindPopup(el('div',t)).addTo(marks);
+ if(isOn('planes'))planes.forEach(p=>add(p.ll,COL.planes,p.t,5));
+ if(isOn('cams'))cams.forEach(c=>L.circleMarker(c.ll,{radius:6,color:'#3fe08f'}).bindPopup(()=>card(c)).addTo(marks));
+ if(isOn('quakes'))quakes.forEach(q=>add(q.ll,'#ff4d6d',q.t,q.mag*1.6))}
+
+async function loadPlanes(){if(!isOn('planes'))return;const q=`/v2/point/${here[0].toFixed(3)}/${here[1].toFixed(3)}/135`;
+ try{const j=await get('https://api.airplanes.live'+q).catch(()=>get('https://api.adsb.lol'+q));
+  planes=(j.ac||[]).filter(a=>a.lat!=null).map(a=>{const r=rel(a.lat,a.lon),m=a.alt_baro==='ground'?0:(a.alt_baro||0)*.3048,
+   t=`${(a.flight||a.r||'Unknown').trim()} ${a.t||''}: ${m.toFixed(0)} m high, ${r.km.toFixed(0)} km away`;
+   return{ll:[a.lat,a.lon],az:r.az,km:r.km,el:Math.atan2(m/1000-r.km*r.km/12742,r.km)/D,t}}).sort((a,b)=>a.km-b.km);
+  clear('planes');el('p',planes.length?planes.length+' reporting. Nearest:':'None reported. Receiver coverage may be thin here.',$('planes'));
+  planes.slice(0,6).forEach(p=>el('p',p.t,$('planes')));planes=planes.filter(p=>p.km<=250);
+  compute();drawMap()}
+ catch{planes=[];clear('planes');el('p','Aircraft feed unavailable. It will retry.',$('planes'))}}
+
+async function loadWeather(){const q=`latitude=${here[0]}&longitude=${here[1]}&current=`;clear('weather');
+ try{const c=(await get('https://api.open-meteo.com/v1/forecast?'+q+'temperature_2m,relative_humidity_2m,wind_speed_10m,surface_pressure,uv_index')).current;
+  row('weather','Temperature',c.temperature_2m+' °C');row('weather','Humidity',c.relative_humidity_2m+'%');row('weather','Wind',c.wind_speed_10m+' km/h');row('weather','Pressure',c.surface_pressure+' hPa');row('weather','UV index',c.uv_index)}catch{row('weather','Weather','Unavailable')}
+ try{const c=(await get('https://air-quality-api.open-meteo.com/v1/air-quality?'+q+'us_aqi,pm2_5,pm10')).current;
+  row('weather','Air quality (US AQI)',c.us_aqi);row('weather','PM2.5',c.pm2_5+' µg/m³');row('weather','PM10 (includes dust)',c.pm10+' µg/m³')}catch{row('weather','Air quality','Unavailable')}}
+async function loadSpace(){clear('space');try{const j=await get('https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json'),l=j.at(-1),k=+(Array.isArray(l)?l[1]:l.Kp);
+  row('space','Planetary K index (0 to 9)',k.toFixed(1));row('space','Geomagnetic field',k>=5?'Storm':k>=4?'Active':'Quiet')}catch{row('space','Solar data','Unavailable')}}
+async function loadQuakes(){try{const j=await get('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson');
+  quakes=j.features.map(f=>{const[lo,la]=f.geometry.coordinates,r=rel(la,lo);return{ll:[la,lo],mag:f.properties.mag,km:r.km,t:`M${f.properties.mag} ${f.properties.place}`}}).sort((a,b)=>a.km-b.km);
+  clear('quakes');el('p','Closest to you. Zoom out the map to see all.',$('quakes'));quakes.slice(0,5).forEach(q=>row('quakes',q.t,q.km.toFixed(0)+' km'));drawMap()}catch{clear('quakes');el('p','Earthquake feed unavailable.',$('quakes'))}}
+
+async function loadSats(){for(const[g,id]of[['gps-ops','gps'],['stations','stations'],['weather','wx']]){const key='tle:'+g;let c;
+ try{c=JSON.parse(localStorage.getItem(key))}catch{}
+ if(!c||Date.now()-c.at>72e5)try{const r=await fetch(`https://celestrak.org/NORAD/elements/gp.php?GROUP=${g}&FORMAT=tle`),x=await r.text();if(!r.ok||!x.includes('\n1 '))throw 0;c={at:Date.now(),x};localStorage.setItem(key,JSON.stringify(c))}catch{}
+ if(!c){$('status').textContent='Some satellite data did not load. Reload to retry.';continue}
+ const l=c.x.trim().split('\n').map(s=>s.trim());for(let i=0;i+2<l.length;i+=3)sats.push({g:id,name:l[i],rec:satellite.twoline2satrec(l[i+1],l[i+2])})}}
+function passes(){const s=sats.find(s=>s.name.startsWith('ISS'));clear('iss');if(!s)return el('p','No orbit data for the ISS.',$('iss'));
+ let start,best=0,n=0;for(let t=Date.now();t<Date.now()+1728e5&&n<3;t+=3e4){const e=look(s,new Date(t))?.el;
+  if(e>10){start??=t;best=Math.max(best,e)}else if(start){row('iss',new Date(start).toLocaleString([],{weekday:'short',hour:'2-digit',minute:'2-digit'}),`peaks ${best.toFixed(0)}° up`);start=null;best=0;n++}}
+ el('p','Overhead passes. Not all are visible to the eye.',$('iss'))}
+
+const vals={};const show=(k,v)=>{if(!vals[k]){row('sensors',k,'');vals[k]=$('sensors').lastChild.lastChild}vals[k].textContent=v};
+async function sensors(){show('Compass','No reading');show('Motion','No reading');
+ try{await window.DeviceOrientationEvent?.requestPermission?.();await window.DeviceMotionEvent?.requestPermission?.()}catch{}
+ const f=e=>{const h=e.webkitCompassHeading??(e.absolute&&e.alpha!=null?360-e.alpha:null);if(h!=null){heading=h%360;show('Compass',heading.toFixed(0)+'°')}};
+ addEventListener('deviceorientationabsolute',f);addEventListener('deviceorientation',f);
+ addEventListener('devicemotion',e=>{const a=e.accelerationIncludingGravity;if(a?.x!=null)show('Motion',Math.hypot(a.x,a.y,a.z).toFixed(1)+' m/s²')});
+ show('Network',navigator.onLine?(navigator.connection?.effectiveType||'Online'):'Offline')}
+
+async function begin(){const safe=f=>{try{f()}catch{}};
+ if(window.L){map=L.map('map').setView(here,7);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap contributors'}).addTo(map);marks=L.layerGroup().addTo(map);me=L.circleMarker(here,{radius:9,color:'#6c5cff',fillOpacity:1}).addTo(map)}
+ loadCams();setInterval(loadCams,48e4);loadPlanes();loadWeather();loadSpace();loadQuakes();setInterval(loadPlanes,30000);setInterval(()=>{loadWeather();loadSpace();loadQuakes()},6e5);
+ if(window.satellite){await loadSats();safe(passes)}compute();setInterval(compute,5000)}
+$('go').onclick=()=>{if(started)return;$('go').hidden=true;sensors();$('status').textContent='Finding your location…';
+ navigator.geolocation.watchPosition(p=>{here=[p.coords.latitude,p.coords.longitude];$('status').textContent='';if(!started){started=true;begin()}else me?.setLatLng(here)},
+  e=>{$('status').textContent='Location unavailable: '+e.message+'. Allow access and reload.'},{enableHighAccuracy:true})};
+apply();frame();
+</script></body></html>
