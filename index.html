@@ -40,7 +40,7 @@ canvas{display:block;width:100%;touch-action:manipulation}
 <p>This page cannot measure radio signals, scan Wi-Fi or Bluetooth, or find hidden devices.</p>
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/satellite.js@5.0.0/dist/satellite.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/satellite.js@6.0.1/dist/satellite.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/suncalc/1.9.0/suncalc.min.js"></script>
 <script>
 const $=i=>document.getElementById(i),D=Math.PI/180;
@@ -127,17 +127,43 @@ async function loadQuakes(){try{const j=await get('https://earthquake.usgs.gov/e
 
 const health={};
 function report(k,v){health[k]=v;$('health').textContent=Object.entries(health).map(([n,x])=>n+': '+x).join('. ')}
-async function loadGroup(g,id){const key='tle:'+g,name=LAYERS[id];let c;report(name,'loading');
- try{c=JSON.parse(localStorage.getItem(key))}catch{}
- if(!c||Date.now()-c.at>72e5){const stop=new AbortController(),timer=setTimeout(()=>stop.abort(),15000);
-  try{const r=await fetch(`https://celestrak.org/NORAD/elements/gp.php?GROUP=${g}&FORMAT=tle`,{signal:stop.signal}),x=await r.text();
-   if(!r.ok)throw Error('HTTP '+r.status);if(!x.includes('\n1 '))throw Error('no orbit data in reply');
-   c={at:Date.now(),x};try{localStorage.setItem(key,JSON.stringify(c))}catch{}}
-  catch(e){if(!c)return report(name,'failed ('+(e.name==='AbortError'?'timed out':e.message)+')')}
-  finally{clearTimeout(timer)}}
- const l=c.x.trim().split('\n').map(s=>s.trim());let n=0;
- for(let i=0;i+2<l.length;i+=3){sats.push({g:id,name:l[i],rec:satellite.twoline2satrec(l[i+1],l[i+2])});n++}
- report(name,n+' loaded');compute();if(id==='stations')passes()}
+async function loadGroup(g,id){
+ const key='omm:'+g,name=LAYERS[id];let c,cached=false;
+ report(name,'loading');
+ try{
+  c=JSON.parse(localStorage.getItem(key));
+  if(!c||!Number.isFinite(c.at)||!Array.isArray(c.data)||!c.data.length)c=null;
+  else cached=true;
+ }catch{c=null}
+ if(!c||Date.now()-c.at>72e5){
+  const stop=new AbortController(),timer=setTimeout(()=>stop.abort(),15000);
+  try{
+   const r=await fetch(`https://celestrak.org/NORAD/elements/gp.php?GROUP=${g}&FORMAT=JSON`,{signal:stop.signal});
+   if(!r.ok)throw Error('HTTP '+r.status);
+   const data=await r.json();
+   if(!Array.isArray(data)||!data.length||!data.some(o=>o&&o.OBJECT_NAME&&o.EPOCH&&Number(o.MEAN_MOTION)>0))throw Error('invalid OMM data');
+   c={at:Date.now(),data};
+   cached=false;
+   try{localStorage.setItem(key,JSON.stringify(c))}catch{}
+  }catch(e){
+   if(!c)return report(name,'failed ('+(e.name==='AbortError'?'timed out':e.message)+')');
+   cached=true;
+  }finally{clearTimeout(timer)}
+ }
+ let n=0;
+ for(const o of c.data){
+  if(!o||!o.EPOCH||!(Number(o.MEAN_MOTION)>0))continue;
+  try{
+   const rec=satellite.json2satrec(o);
+   if(!rec)continue;
+   sats.push({g:id,name:o.OBJECT_NAME||o.OBJECT_ID||String(o.NORAD_CAT_ID),rec});
+   n++;
+  }catch{}
+ }
+ report(name,n+' loaded'+(cached?' (cached)':''));
+ compute();
+ if(id==='stations')passes();
+}
 function loadSats(){if(!window.satellite)return report('Satellites','library did not load');
  loadGroup('gps-ops','gps');loadGroup('stations','stations');loadGroup('weather','wx')}
 function passes(){const s=sats.find(s=>s.name.startsWith('ISS'));clear('iss');if(!s)return el('p','No orbit data for the ISS.',$('iss'));
