@@ -3,29 +3,341 @@
 <title>Invisible Sky</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <style>
-:root{--bg:#0e0c2b;--card:#1b1847;--ink:#eceaff;--mute:#a9a6d0;--line:#342f6e;color-scheme:dark}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif}
-main{max-width:640px;margin:auto;padding:14px}
-h1{margin:0;font-size:30px}h2{font-size:17px;margin:0 0 8px}p{color:var(--mute);margin:6px 0}
-section{background:var(--card);border-radius:14px;padding:14px;margin-top:14px}
-button,summary{cursor:pointer}button{background:#6c5cff;color:#fff;border:0;border-radius:8px;padding:11px 16px;font:inherit}
-#menu{position:sticky;top:0;z-index:1000;background:var(--bg);padding:10px 0}
-#menu summary{border:1px solid var(--line);border-radius:8px;padding:9px 12px}
-#menu label{display:inline-block;width:48%;padding:7px 0}
-canvas{display:block;width:100%;touch-action:manipulation}
-#map{height:280px;border-radius:10px}
-.row{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px solid var(--line)}
+
+:root{
+ --bg:#07111f;
+ --panel:#101e30;
+ --panel2:#14253a;
+ --ink:#e9f3ff;
+ --mute:#91a6bd;
+ --line:#263b52;
+ --accent:#49c9ed;
+ --blue:#548eff;
+ --green:#43d6a0;
+ color-scheme:dark;
+}
+
+*{box-sizing:border-box}
+
+body{
+ margin:0;
+ background:
+ radial-gradient(ellipse at 15% 0%,#12304a 0,transparent 42%),
+ var(--bg);
+ color:var(--ink);
+ font:15px/1.55 system-ui,-apple-system,sans-serif;
+}
+
+main{
+ max-width:1240px;
+ margin:auto;
+ padding:28px 22px 50px;
+ display:grid;
+ grid-template-columns:repeat(12,minmax(0,1fr));
+ gap:16px;
+ align-items:stretch;
+}
+
+main>h1{
+ grid-column:1/-1;
+ margin:0;
+ font-size:clamp(27px,4vw,36px);
+ font-weight:750;
+ letter-spacing:-1.2px;
+}
+
+main>p:first-of-type{
+ grid-column:1/-1;
+ margin:-17px 0 2px;
+ color:var(--mute);
+}
+
+#go{
+ grid-column:1/-1;
+ justify-self:start;
+}
+
+#status{
+ grid-column:1/-1;
+}
+
+#menu{
+ grid-column:1/-1;
+ position:sticky;
+ top:0;
+ z-index:1000;
+ padding:10px 0;
+ background:rgba(7,17,31,.94);
+ backdrop-filter:blur(14px);
+}
+
+#menu summary{
+ cursor:pointer;
+ padding:11px 15px;
+ border:1px solid var(--line);
+ border-radius:11px;
+ background:var(--panel);
+ font-weight:650;
+}
+
+#menu label{
+ display:inline-block;
+ width:48%;
+ padding:9px 4px;
+ color:var(--mute);
+}
+
+section{
+ min-width:0;
+ min-height:220px;
+ height:100%;
+ display:flex;
+ flex-direction:column;
+ padding:19px;
+ margin:0;
+ border:1px solid var(--line);
+ border-radius:16px;
+ background:linear-gradient(145deg,rgba(20,37,58,.97),rgba(13,27,44,.97));
+ box-shadow:0 8px 28px rgba(0,0,0,.16);
+}
+
+section h2{
+ margin:0 0 13px;
+ font-size:16px;
+ font-weight:700;
+ letter-spacing:.1px;
+}
+
+#skybox{
+ grid-column:span 7;
+}
+
+main>section:nth-of-type(2){
+ grid-column:span 5;
+}
+
+section[data-layer]{
+ grid-column:span 6;
+}
+
+canvas{
+ display:block;
+ width:100%;
+ max-width:440px;
+ height:auto;
+ margin:auto;
+ touch-action:manipulation;
+}
+
+.wiki-panel{
+ grid-column:1/-1;
+ margin-top:12px;
+ padding:12px;
+ border:1px solid var(--line);
+ border-radius:10px;
+ background:var(--panel);
+ min-width:0;
+}
+.wiki-heading{
+ color:var(--accent);
+ font-size:11px;
+ letter-spacing:1px;
+ text-transform:uppercase;
+ margin-bottom:8px;
+}
+.wiki-content{
+ display:grid;
+ grid-template-columns:90px minmax(0,1fr);
+ gap:12px;
+ align-items:start;
+}
+.wiki-content img{
+ width:90px;
+ max-height:110px;
+ object-fit:cover;
+ border-radius:7px;
+}
+.wiki-content h4{margin:0 0 5px;font-size:14px}
+.wiki-content p{margin:0;color:var(--mute);font-size:12px;line-height:1.5}
+.wiki-panel a{color:var(--accent);font-size:12px;display:inline-block;margin-top:9px}
+.wiki-status{color:var(--mute);font-size:12px}
+.object-detail{
+ margin-top:14px;
+ padding:16px;
+ border:1px solid var(--line);
+ border-radius:13px;
+ background:rgba(7,17,31,.72);
+ display:grid;
+ grid-template-columns:120px minmax(0,1fr);
+ gap:16px;
+ align-items:center;
+}
+.object-detail[hidden]{display:none}
+.object-art{
+ width:120px;
+ height:105px;
+ display:grid;
+ place-items:center;
+ border-radius:11px;
+ background:radial-gradient(ellipse,#1c4562,#0b1929 72%);
+}
+.object-art svg{width:100%;height:100%}
+.object-info{min-width:0}
+.object-info h3{margin:0 0 4px;font-size:16px;overflow-wrap:anywhere}
+.object-kind{color:var(--accent);font-size:11px;text-transform:uppercase;letter-spacing:1px}
+.object-description{font-size:12px;color:var(--mute);margin:3px 0 9px}
+.object-metrics{
+ display:grid;
+ grid-template-columns:repeat(2,minmax(0,1fr));
+ gap:8px;
+}
+.object-metric{
+ padding:7px 9px;
+ border-radius:8px;
+ background:var(--panel2);
+ min-width:0;
+}
+.object-metric span{display:block;color:var(--mute);font-size:11px}
+.object-metric b{font-size:14px;overflow-wrap:anywhere}
+@media(max-width:420px){
+ .object-detail{grid-template-columns:1fr;gap:10px}
+ .object-art{width:100%;height:110px}
+}
+
+#map{
+ position:relative;
+ width:100%;
+ height:390px;
+ min-height:320px;
+ border:1px solid var(--line);
+ border-radius:12px;
+ overflow:hidden;
+}
+
+button{
+ cursor:pointer;
+ background:linear-gradient(110deg,#258fca,#3979db);
+ color:white;
+ border:1px solid rgba(255,255,255,.12);
+ border-radius:10px;
+ padding:11px 17px;
+ font:inherit;
+ font-weight:650;
+}
+
+button:focus-visible,
+summary:focus-visible,
+a:focus-visible,
+input:focus-visible{
+ outline:2px solid var(--accent);
+ outline-offset:3px;
+}
+
+input{
+ accent-color:var(--accent);
+}
+
+input[type=password]{
+ max-width:100%;
+ padding:10px;
+ border:1px solid var(--line);
+ border-radius:8px;
+ background:var(--bg);
+ color:var(--ink);
+}
+
+p{color:var(--mute);margin:7px 0}
+
+.row{
+ display:flex;
+ justify-content:space-between;
+ align-items:center;
+ gap:10px;
+ padding:9px 0;
+ border-bottom:1px solid var(--line);
+}
+
 .row b{text-align:right}
-.bar{height:8px;background:var(--line);border-radius:4px;position:relative}.bar i{position:absolute;height:8px;min-width:5px;border-radius:4px}
+
+.bar{
+ height:8px;
+ background:var(--line);
+ border-radius:4px;
+ position:relative;
+ overflow:hidden;
+}
+
+.bar i{
+ position:absolute;
+ height:8px;
+ min-width:5px;
+ border-radius:4px;
+}
+
+#health{
+ color:var(--accent);
+ font-size:12px;
+ line-height:1.8;
+}
+
+#count{
+ color:var(--green);
+ font-weight:650;
+}
+
+#pick{
+ font-size:13px;
+}
+
 .leaflet-popup-content{color:#111}
+
 [hidden]{display:none!important}
+
+@media(hover:hover) and (prefers-reduced-motion:no-preference){
+ button,section,#menu summary{
+  transition:border-color .2s ease,background-color .2s ease,transform .2s ease;
+ }
+ button:hover{transform:translateY(-1px)}
+ section:hover{border-color:#365773}
+}
+
+@media(max-width:760px){
+ main{
+  padding:19px 13px 36px;
+  gap:12px;
+ }
+ #skybox,
+ main>section:nth-of-type(2),
+ section[data-layer]{
+  grid-column:1/-1;
+ }
+ #map{height:320px}
+ section{padding:15px}
+}
+
+@media(max-width:380px){
+ main{padding:15px 10px 30px}
+ #map{height:270px}
+ section{padding:13px}
+ #menu label{width:100%}
+}
+
+@media(prefers-reduced-motion:reduce){
+ *,*::before,*::after{
+  scroll-behavior:auto!important;
+  transition:none!important;
+  animation:none!important;
+ }
+}
+
 </style></head><body><main>
 <h1>Invisible Sky</h1>
 <p>What is above and around you.</p>
 <button id="go">Start scanning</button><p id="status" role="status"></p>
 <details id="menu"><summary>Layers</summary><div id="toggles"></div></details>
 <section id="skybox"><h2>Sky radar</h2><canvas id="sky" width="420" height="420" aria-label="Sky radar"></canvas>
-<p id="count"></p><p id="health"></p><p id="pick">Tap a dot. Centre is overhead, the edge is the horizon.</p>
+<p id="count"></p><p id="health"></p><p id="pick">Select a radar object to inspect it.</p>
+<div id="object-detail" hidden aria-live="polite"></div>
 <label><input type="checkbox" id="turn"> Turn with my compass</label></section>
 <section><h2>Map</h2><div id="map"></div></section>
 <section data-layer="planes"><h2>Aircraft within 250 km</h2><div id="planes"></div></section>
@@ -69,10 +381,10 @@ function look(s,t){const p=satellite.propagate(s.rec,t).position;if(!p)return;
  const a=satellite.ecfToLookAngles({latitude:here[0]*D,longitude:here[1]*D,height:0},satellite.eciToEcf(p,satellite.gstime(t)));
  return{el:a.elevation/D,az:a.azimuth/D,km:a.rangeSat}}
 function compute(){points=[];if(!here)return;const now=new Date();
- if(window.satellite)for(const s of sats){if(!isOn(s.g))continue;const a=look(s,now);if(a&&a.el>0)points.push({...a,c:COL[s.g],t:`${s.name}: ${a.el.toFixed(0)}° up, ${a.km.toFixed(0)} km away`})}
- if(isOn('planes'))for(const p of planes)if(p.el>0)points.push({el:p.el,az:p.az,c:COL.planes,t:p.t});
+ if(window.satellite)for(const s of sats){if(!isOn(s.g))continue;const a=look(s,now);if(a&&a.el>0)points.push({...a,c:COL[s.g],kind:'satellite',name:s.name,group:s.g,t:`${s.name}: ${a.el.toFixed(0)}° up, ${a.km.toFixed(0)} km away`})}
+ if(isOn('planes'))for(const p of planes)if(p.el>0)points.push({el:p.el,az:p.az,c:COL.planes,t:p.t,kind:'aircraft',name:p.callsign||p.registration||p.typeCode||'Aircraft',typeCode:p.typeCode,registration:p.registration,callsign:p.callsign});
  if(isOn('sunmoon')&&window.SunCalc)for(const [n,f] of [['Sun','getPosition'],['Moon','getMoonPosition']]){const p=SunCalc[f](now,...here),e=p.altitude/D;
-  if(e>0)points.push({el:e,az:(p.azimuth/D+180)%360,c:COL[n.toLowerCase()],big:1,t:`${n}: ${e.toFixed(0)}° up`})}}
+  if(e>0)points.push({el:e,az:(p.azimuth/D+180)%360,c:COL[n.toLowerCase()],big:1,t:`${n}: ${e.toFixed(0)}° up`,kind:n.toLowerCase(),name:n})}}
 
 function tally(){$('count').textContent=here?points.length+' objects above your horizon':''}
 const ctx=$('sky').getContext('2d');
@@ -85,8 +397,165 @@ function frame(){const o=210,R=188,rot=$('turn').checked?heading:0;ctx.clearRect
  ['N','E','S','W'].forEach((n,i)=>ctx.fillText(n,...xy(i*90,R+12)));
  for(const p of points){[p.x,p.y]=xy(p.az,R*(1-p.el/90));ctx.fillStyle=ctx.shadowColor=p.c;ctx.shadowBlur=10;ctx.beginPath();ctx.arc(p.x,p.y,p.big?10:4.5,0,7);ctx.fill()}
  ctx.shadowBlur=0;tally();requestAnimationFrame(frame)}
-$('sky').onclick=e=>{const r=e.target.getBoundingClientRect(),x=(e.clientX-r.left)*420/r.width,y=(e.clientY-r.top)*420/r.height;
- const d=p=>Math.hypot(p.x-x,p.y-y),p=[...points].sort((a,b)=>d(a)-d(b))[0];$('pick').textContent=p&&d(p)<25?p.t:'Nothing there. Tap closer to a dot.'};
+let wikiRequest=0;
+async function loadWiki(p,box,request,artBox,fallbackArt,desc){
+ const kind=p.kind||'object';
+ let query='';
+ if(kind==='satellite')query=p.name||'satellite';
+ else if(kind==='aircraft')query=p.typeCode?`${p.typeCode} aircraft`:'aircraft';
+ else if(kind==='sun')query='Sun';
+ else if(kind==='moon')query='Moon';
+ else query=p.name||'';
+ const searchUrl='https://en.wikipedia.org/w/index.php?search='+encodeURIComponent(query);
+ box.innerHTML='';
+ const heading=document.createElement('div');
+ heading.className='wiki-heading';
+ heading.textContent='Wikipedia background information';
+ const status=document.createElement('p');
+ status.className='wiki-status';
+ status.textContent='Searching Wikipedia…';
+ box.append(heading,status);
+ if(!query){
+  status.textContent='No reliable search term is available for this object.';
+  return;
+ }
+ try{
+  const api='https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch='+encodeURIComponent(query)+'&gsrlimit=1&prop=extracts|pageimages|info&exintro=1&explaintext=1&exsentences=3&pithumbsize=320&inprop=url&format=json&origin=*';
+  const response=await fetch(api);
+  if(!response.ok)throw new Error('Wikipedia request failed');
+  const data=await response.json();
+  if(request!==wikiRequest)return;
+  const pages=Object.values(data.query?.pages||{});
+  const page=pages[0];
+  if(!page){
+   status.textContent='No article was found. Try searching Wikipedia directly.';
+   const link=document.createElement('a');
+   link.href=searchUrl;link.target='_blank';link.rel='noopener';
+   link.textContent='Search Wikipedia';
+   box.append(link);
+   return;
+  }
+  box.innerHTML='';
+  box.append(heading);
+  const content=document.createElement('div');
+  content.className='wiki-content';
+  if(page.thumbnail?.source){
+   const img=document.createElement('img');
+   img.alt='Wikipedia image for '+page.title;
+   img.loading='lazy';
+   img.decoding='async';
+   artBox.style.position='relative';
+   artBox.style.overflow='hidden';
+   img.style.position='absolute';
+   img.style.left='50%';
+   img.style.top='50%';
+   img.style.objectFit='contain';
+   img.style.display='block';
+   img.onload=()=>{
+    if(request!==wikiRequest)return;
+    const w=artBox.clientWidth;
+    const h=artBox.clientHeight;
+    const portrait=img.naturalHeight>img.naturalWidth;
+    img.style.width=(portrait?h:w)+'px';
+    img.style.height=(portrait?w:h)+'px';
+    img.style.maxWidth='none';
+    img.style.maxHeight='none';
+    img.style.transform=portrait
+     ?'translate(-50%,-50%) rotate(90deg)'
+     :'translate(-50%,-50%)';
+    desc.textContent=portrait
+     ?'Portrait Wikipedia image — automatically rotated 90°.'
+     :'Wikipedia landscape image — original orientation.';
+   };
+   img.onerror=()=>{
+    if(request!==wikiRequest)return;
+    artBox.innerHTML=fallbackArt;
+    desc.textContent='Representative illustration — not a live photograph.';
+   };
+   artBox.replaceChildren(img);
+   img.src=page.thumbnail.source;
+  }
+  const textBox=document.createElement('div');
+  const title=document.createElement('h4');
+  title.textContent=page.title;
+  const summary=document.createElement('p');
+  summary.textContent=page.extract||'No introductory summary is available.';
+  textBox.append(title,summary);
+  content.append(textBox);
+  box.append(content);
+  const note=document.createElement('p');
+  note.className='wiki-status';
+  note.textContent='Background reference only. Confirm that this article describes the selected object.';
+  box.append(note);
+  const link=document.createElement('a');
+  link.href=page.fullurl||('https://en.wikipedia.org/?curid='+page.pageid);
+  link.target='_blank';link.rel='noopener';
+  link.textContent='Read on Wikipedia';
+  box.append(link);
+ }catch{
+  if(request!==wikiRequest)return;
+  status.textContent='Wikipedia information is unavailable. Check your connection.';
+  const link=document.createElement('a');
+  link.href=searchUrl;link.target='_blank';link.rel='noopener';
+  link.textContent='Search Wikipedia directly';
+  box.append(link);
+ }
+}
+function showObject(p){
+ const panel=$('object-detail');
+ if(!p){panel.hidden=true;$('pick').textContent='Select a radar object to inspect it.';return}
+ $('pick').textContent='Selected object';
+ panel.hidden=false;
+ const kind=p.kind||'object';
+ const labels={satellite:'Tracked satellite',aircraft:'Tracked aircraft',sun:'Solar object',moon:'Lunar object'};
+ const art={
+ satellite:`<svg viewBox="0 0 160 110" role="img" aria-label="Representative satellite illustration"><g stroke="#9eddf5" stroke-width="2" fill="none"><path d="M66 40 L94 70 M94 40 L66 70"/><rect x="66" y="42" width="28" height="26" rx="4" fill="#d5e7f3"/><path d="M66 48 L32 36 L20 42 L54 57 Z" fill="#367eb1"/><path d="M94 48 L128 36 L140 42 L106 57 Z" fill="#367eb1"/><path d="M66 62 L32 74 L20 68 L54 53 Z" fill="#245b88"/><path d="M94 62 L128 74 L140 68 L106 53 Z" fill="#245b88"/><path d="M80 42 V24 M74 24 H86 M80 68 V84 M73 84 H87"/></g><circle cx="80" cy="55" r="5" fill="#49c9ed"/></svg>`,
+ aircraft:`<svg viewBox="0 0 160 110" role="img" aria-label="Representative aircraft illustration"><path d="M80 12 L88 48 L139 76 L139 84 L88 69 L84 96 L101 104 L101 108 L80 103 L59 108 L59 104 L76 96 L72 69 L21 84 L21 76 L72 48 Z" fill="#a9d8f1" stroke="#e9f3ff" stroke-width="2"/></svg>`,
+ sun:`<svg viewBox="0 0 160 110" role="img" aria-label="Sun illustration"><circle cx="80" cy="55" r="24" fill="#ffbf52"/><g stroke="#ffbf52" stroke-width="4" stroke-linecap="round"><path d="M80 12 V22 M80 88 V98 M37 55 H47 M113 55 H123 M50 25 L57 32 M103 78 L110 85 M110 25 L103 32 M57 78 L50 85"/></g></svg>`,
+ moon:`<svg viewBox="0 0 160 110" role="img" aria-label="Moon illustration"><path d="M94 17 A39 39 0 1 0 119 83 A34 34 0 0 1 94 17" fill="#dce9f7"/><circle cx="66" cy="49" r="4" fill="#9eafc5"/><circle cx="83" cy="69" r="3" fill="#9eafc5"/></svg>`
+ };
+ panel.innerHTML='';
+ const artBox=document.createElement('div');
+ artBox.className='object-art';
+ artBox.innerHTML=art[kind]||art.satellite;
+ const info=document.createElement('div');
+ info.className='object-info';
+ const tag=document.createElement('div');
+ tag.className='object-kind';
+ tag.textContent=labels[kind]||'Tracked object';
+ const title=document.createElement('h3');
+ title.textContent=p.name||p.t||'Unknown object';
+ const desc=document.createElement('p');
+ desc.className='object-description';
+ desc.textContent='Representative illustration — not a live photograph.';
+ const metrics=document.createElement('div');
+ metrics.className='object-metrics';
+ const addMetric=(label,value)=>{
+  const box=document.createElement('div');
+  box.className='object-metric';
+  const l=document.createElement('span');l.textContent=label;
+  const v=document.createElement('b');v.textContent=value;
+  box.append(l,v);metrics.append(box);
+ };
+ addMetric('Elevation',p.el.toFixed(1)+'°');
+ addMetric('Azimuth',p.az.toFixed(1)+'°');
+ if(Number.isFinite(p.km))addMetric('Distance',p.km.toFixed(1)+' km');
+ if(kind==='satellite')addMetric('Orbit group',p.group||'Satellite');
+ info.append(tag,title,desc,metrics);
+ panel.append(artBox,info);
+ const wiki=document.createElement('div');
+ wiki.className='wiki-panel';
+ info.append(wiki);
+ loadWiki(p,wiki,++wikiRequest,artBox,artBox.innerHTML,desc);
+}
+$('sky').onclick=e=>{
+ const r=e.target.getBoundingClientRect();
+ const x=(e.clientX-r.left)*420/r.width,y=(e.clientY-r.top)*420/r.height;
+ const d=p=>Math.hypot(p.x-x,p.y-y);
+ const p=[...points].sort((a,b)=>d(a)-d(b))[0];
+ if(p&&d(p)<25)showObject(p);
+ else{$('pick').textContent='Nothing there. Tap closer to a dot.';$('object-detail').hidden=true}
+};
 
 let cams=[];
 async function loadCams(){if(!here||!isOn('cams'))return;let key;try{key=localStorage.getItem('windy')}catch{}key=$('key').value.trim()||key;clear('cams');
@@ -108,7 +577,7 @@ async function loadPlanes(){if(!isOn('planes'))return;const q=`/v2/point/${here[
  try{const j=await get('https://api.airplanes.live'+q).catch(()=>get('https://api.adsb.lol'+q));
   planes=(j.ac||[]).filter(a=>a.lat!=null).map(a=>{const r=rel(a.lat,a.lon),m=a.alt_baro==='ground'?0:(a.alt_baro||0)*.3048,
    t=`${(a.flight||a.r||'Unknown').trim()} ${a.t||''}: ${m.toFixed(0)} m high, ${r.km.toFixed(0)} km away`;
-   return{ll:[a.lat,a.lon],az:r.az,km:r.km,el:Math.atan2(m/1000-r.km*r.km/12742,r.km)/D,t}}).sort((a,b)=>a.km-b.km);
+   return{ll:[a.lat,a.lon],az:r.az,km:r.km,el:Math.atan2(m/1000-r.km*r.km/12742,r.km)/D,t,typeCode:a.t||'',registration:a.r||'',callsign:(a.flight||'').trim()}}).sort((a,b)=>a.km-b.km);
   clear('planes');el('p',planes.length?planes.length+' reporting. Nearest:':'None reported. Receiver coverage may be thin here.',$('planes'));
   planes.slice(0,6).forEach(p=>el('p',p.t,$('planes')));planes=planes.filter(p=>p.km<=250);
   compute();drawMap()}
@@ -180,11 +649,33 @@ async function sensors(){show('Compass','No reading');show('Motion','No reading'
  show('Network',navigator.onLine?(navigator.connection?.effectiveType||'Online'):'Offline')}
 
 async function begin(){const safe=f=>{try{f()}catch{}};
- if(window.L){map=L.map('map').setView(here,7);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap contributors'}).addTo(map);marks=L.layerGroup().addTo(map);me=L.circleMarker(here,{radius:9,color:'#6c5cff',fillOpacity:1}).addTo(map)}
+ if(window.L){
+  map=L.map('map',{
+   dragging:true,
+   touchZoom:true,
+   scrollWheelZoom:true,
+   doubleClickZoom:true,
+   boxZoom:true,
+   keyboard:true,
+   zoomControl:true
+  }).setView(here,7);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{
+   attribution:'© OpenStreetMap contributors'
+  }).addTo(map);
+  marks=L.layerGroup().addTo(map);
+  me=L.circleMarker(here,{radius:9,color:'#6c5cff',fillOpacity:1}).addTo(map);
+  setTimeout(()=>map.invalidateSize({pan:false}),300);
+ }
  loadCams();setInterval(loadCams,48e4);loadPlanes();loadWeather();loadSpace();loadQuakes();setInterval(loadPlanes,30000);setInterval(()=>{loadWeather();loadSpace();loadQuakes()},6e5);
  compute();setInterval(compute,5000);loadSats()}
 $('go').onclick=()=>{if(started)return;$('go').hidden=true;sensors();$('status').textContent='Finding your location…';
  navigator.geolocation.watchPosition(p=>{here=[p.coords.latitude,p.coords.longitude];$('status').textContent='';if(!started){started=true;begin()}else me?.setLatLng(here)},
   e=>{$('status').textContent='Location unavailable: '+e.message+'. Allow access and reload.'},{enableHighAccuracy:true})};
+window.addEventListener('resize',()=>{
+ if(map)setTimeout(()=>map.invalidateSize({pan:false}),150);
+});
+window.addEventListener('orientationchange',()=>{
+ if(map)setTimeout(()=>map.invalidateSize({pan:false}),300);
+});
 apply();frame();
 </script></body></html>
